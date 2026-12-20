@@ -321,25 +321,26 @@ SC.state = SC.state || { projectFilter: 'todos' };
       return;
     }
 
-    const toolBtn = el('[data-tool]');
+    const toolBtn = el('[data-tool], [data-fs-tool]');
     if (toolBtn) {
       const c = SC.project.ctx;
-      const nt = toolBtn.getAttribute('data-tool');
+      const nt = toolBtn.getAttribute('data-tool') || toolBtn.getAttribute('data-fs-tool');
       if (c.draft && c.tool !== nt) c.draft = null;
       c.tool = nt;
       c.addMode = nt === 'camera';
       c.calibPts = [];
+      c.planAdjust = false;
       render();
       return;
     }
-    const zoomBtn = el('[data-zoom]');
+    const zoomBtn = el('[data-view-zoom]');
     if (zoomBtn) {
       const c = SC.project.ctx;
-      c.view = c.view || { z: 1 };
-      const act2 = zoomBtn.getAttribute('data-zoom');
+      c.view = c.view || { z: 1, x: 0, y: 0 };
+      const act2 = zoomBtn.getAttribute('data-view-zoom');
       if (act2 === 'in') c.view.z = Math.min(4, (c.view.z || 1) * 1.25);
       else if (act2 === 'out') c.view.z = Math.max(1, (c.view.z || 1) / 1.25);
-      else c.view.z = 1;
+      else { c.view.z = 1; c.view.x = 0; c.view.y = 0; }
       render();
       return;
     }
@@ -493,6 +494,23 @@ SC.state = SC.state || { projectFilter: 'todos' };
         break;
       }
       case 'print-quote': SC.project.printQuote(SC.project.ctx.id); break;
+      case 'print-dossier': SC.project.printDossier(SC.project.ctx.id); break;
+      case 'survey-fullscreen': {
+        const c = SC.project.ctx;
+        c.fullscreen = !c.fullscreen;
+        render();
+        break;
+      }
+      case 'plan-adjust': {
+        const c = SC.project.ctx;
+        c.planAdjust = !c.planAdjust;
+        if (c.planAdjust) { c.draft = null; c.tool = 'select'; c.selected = null; c.selectedNode = null; }
+        render();
+        break;
+      }
+      case 'plan-zoom-in': SC.project.planZoom(1.25); break;
+      case 'plan-zoom-out': SC.project.planZoom(0.8); break;
+      case 'plan-reset': SC.project.planReset(); break;
       case 'survey-add': {
         SC.project.ctx.tool = SC.project.ctx.tool === 'camera' ? 'select' : 'camera';
         SC.project.ctx.addMode = SC.project.ctx.tool === 'camera';
@@ -699,7 +717,16 @@ SC.state = SC.state || { projectFilter: 'todos' };
       const n = (p.survey.nodes || []).find((x) => x.id === SC.project.ctx.selectedNode);
       if (n) {
         SC.project.pushUndo();
-        n[nodeField] = t.value;
+        if (nodeField === 'type') {
+          const d = SC.project.nodeDefaults(t.value);
+          n.type = d.type; n.w = d.w; n.h = d.h; n.ports = d.ports;
+        } else if (nodeField === 'ports') {
+          n.ports = Math.max(0, Math.min(48, Math.round(Number(t.value) || 0)));
+        } else if (nodeField === 'w' || nodeField === 'h') {
+          n[nodeField] = Math.max(nodeField === 'w' ? 50 : 34, Math.min(420, Number(t.value) || (nodeField === 'w' ? 150 : 88)));
+        } else {
+          n[nodeField] = t.value;
+        }
         store().save(); render();
       }
       return;

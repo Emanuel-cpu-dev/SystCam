@@ -171,9 +171,10 @@ window.SC = window.SC || {};
     ctx.id = id;
     if (tab) ctx.tab = tab;
     ensureSurvey(p);
-    if (ctx._lastId !== id) { ctx.undo = []; ctx.draft = null; ctx.tool = 'select'; ctx.selectedNode = null; ctx.view = { z: 1 }; ctx._lastId = id; }
+    if (ctx._lastId !== id) { ctx.undo = []; ctx.draft = null; ctx.tool = 'select'; ctx.selectedNode = null; ctx.view = { z: 1, x: 0, y: 0 }; ctx._lastId = id; ctx.fullscreen = false; ctx.planAdjust = false; }
     clearPhotoUrls();
     if (!TABS.find((t) => t.id === ctx.tab)) ctx.tab = 'resumen';
+    if (ctx.tab !== 'levantamiento') { ctx.fullscreen = false; ctx.planAdjust = false; }
 
     const t = calc().projectTotals(p);
     const cams = p.survey ? p.survey.cameras.length : 0;
@@ -190,8 +191,9 @@ window.SC = window.SC || {};
             (cams ? '<span class="small muted">· ' + cams + (cams === 1 ? ' cámara' : ' cámaras') + '</span>' : '') +
           '</div>' +
         '</div>' +
-        '<div class="row">' +
-          '<button class="btn" data-act="print-quote">' + SC.ui.icon('printer', 16) + ' PDF</button>' +
+        '<div class="row wrap" style="gap:8px">' +
+          '<button class="btn btn-primary btn-sm" data-act="print-dossier">' + SC.ui.icon('file', 15) + ' Dossier PDF completo</button>' +
+          '<button class="btn btn-sm" data-act="print-quote">' + SC.ui.icon('printer', 15) + ' PDF cotización</button>' +
           '<button class="btn btn-danger btn-sm" data-act="del-project">Eliminar</button>' +
         '</div>' +
       '</div>';
@@ -258,6 +260,7 @@ window.SC = window.SC || {};
   /* ---------- Levantamiento: capa de ingeniería ---------- */
   const TOOLS = [
     { id: 'select', icon: 'target', label: 'Seleccionar', key: 'V' },
+    { id: 'pan', icon: 'hand', label: 'Mover vista', key: 'H' },
     { id: 'camera', icon: 'camera', label: 'Cámara', key: 'C' },
     { id: 'cable', icon: 'route', label: 'Cableado', key: 'K' },
     { id: 'wall', icon: 'wall', label: 'Muro', key: 'M' },
@@ -274,6 +277,7 @@ window.SC = window.SC || {};
     const nodeSel = s.nodes.find((n) => n.id === ctx.selectedNode) || null;
     const tool = ctx.tool || 'select';
     const d = ctx.draft;
+    if (ctx.planAdjust) return '<b>Ajustando el plano de fondo…</b> Arrastra para <b>mover la imagen</b> · rueda del mouse para <b>acercar/alejar</b> · usa <b>− / + / Ajustar</b> en el plano. <kbd>Esc</kbd> o <b>Listo</b> para terminar (las cámaras, cables y equipos quedan fijos).';
     if (d) {
       if (d.kind === 'cable') return '<b>Trazando cableado…</b> Haz clic en cada quiebre de la ruta y termina en el NVR/rack. <kbd>Doble clic</kbd>, <kbd>Enter</kbd> o <b>Terminar</b> cierra el enlace · <kbd>Retroceso</kbd> borra el último punto · <kbd>Esc</kbd> cancela.';
       if (d.kind === 'zone') return '<b>Dibujando zona…</b> Haz clic en las esquinas del polígono (mínimo 3). <kbd>Doble clic</kbd>, <kbd>Enter</kbd> o <b>Terminar</b> cierra la zona · <kbd>Retroceso</kbd> borra el último punto · <kbd>Esc</kbd> cancela.';
@@ -282,9 +286,10 @@ window.SC = window.SC || {};
     }
     if (tool === 'select') {
       if (sel) return '<b>' + esc(sel.label) + ' seleccionada.</b> <b>Arrastra el círculo</b> para moverla · <b>tira del tirador ◉</b> (mantén presionado y mueve) para girar el ángulo · <b>clic derecho</b> sobre la cámara para editar, girar ±15°, duplicar, cablear o eliminar.';
-      if (nodeSel) return '<b>' + esc(nodeSel.label || 'Equipo') + ' seleccionado.</b> Arrástralo para moverlo · <b>clic derecho</b> para editar, renombrar o eliminar · <kbd>Supr</kbd> elimina.';
-      return '<b>Explora el plano:</b> haz clic en una cámara, nodo, cable o forma para seleccionarla · arrástrala para moverla · <b>clic derecho</b> sobre cualquier elemento abre el menú de edición · <kbd>Ctrl</kbd> + rueda = zoom.';
+      if (nodeSel) return '<b>' + esc(nodeSel.label || 'Equipo') + ' seleccionado.</b> Arrástralo para moverlo · tira del <b>cuadradito de la esquina</b> para redimensionarlo · <b>clic derecho</b> para editar, renombrar o eliminar · <kbd>Supr</kbd> elimina.';
+      return '<b>Explora el plano:</b> haz clic en una cámara, nodo, cable o forma para seleccionarla · arrástrala para moverla · <b>clic derecho</b> sobre cualquier elemento abre el menú de edición · <kbd>Ctrl</kbd> + rueda = zoom · <kbd>Alt</kbd> + arrastrar = mover el plano de fondo · botón <b>Pantalla completa</b> para diseñar a lo grande.';
     }
+    if (tool === 'pan') return '<b>Mover la vista:</b> arrastra el plano para desplazarte cuando estés con zoom. La rueda con <kbd>Ctrl</kbd> acerca/aleja. <kbd>Esc</kbd> vuelve a Seleccionar.';
     const map = {
       camera: '<b>Colocar cámara:</b> haz clic en el plano donde quieras la cámara. Quedará seleccionada y volverás a <b>Seleccionar</b> para que la muevas o gires su ángulo. <kbd>Esc</kbd> cancela.',
       nvr: '<b>Colocar NVR / Rack:</b> haz clic en el plano donde estará el equipo. Quedará seleccionado y podrás arrastrarlo; clic derecho para editarlo. <kbd>Esc</kbd> cancela.',
@@ -306,6 +311,7 @@ window.SC = window.SC || {};
     if (!Array.isArray(s.nodes)) s.nodes = [];
     if (!Array.isArray(s.shapes)) s.shapes = [];
     if (s.widthM == null) s.widthM = 20;
+    s.nodes.forEach((n) => ensureNode(n));
     return s;
   }
 
@@ -333,9 +339,246 @@ window.SC = window.SC || {};
   }
 
   function zoomBy(factor) {
-    ctx.view = ctx.view || { z: 1 };
+    ctx.view = ctx.view || { z: 1, x: 0, y: 0 };
     ctx.view.z = Math.max(1, Math.min(4, (ctx.view.z || 1) * factor));
+    ctx.view.x = 0; ctx.view.y = 0;
     SC.app.render();
+  }
+
+  /* ---------- Vista del lienzo (zoom + paneo) ---------- */
+  function viewState() {
+    ctx.view = ctx.view || { z: 1, x: 0, y: 0 };
+    const v = ctx.view;
+    v.z = Math.max(1, Math.min(4, Number(v.z) || 1));
+    const mx = (1000 - 1000 / v.z) / 2, my = (700 - 700 / v.z) / 2;
+    v.x = Math.max(-mx, Math.min(mx, Number(v.x) || 0));
+    v.y = Math.max(-my, Math.min(my, Number(v.y) || 0));
+    return v;
+  }
+
+  function viewBoxStr() {
+    const v = viewState();
+    const vw = 1000 / v.z, vh = 700 / v.z;
+    return (500 + v.x - vw / 2).toFixed(2) + ' ' + (350 + v.y - vh / 2).toFixed(2) + ' ' + vw.toFixed(2) + ' ' + vh.toFixed(2);
+  }
+
+  function applyViewBox() {
+    const svg = document.getElementById('surveySvg');
+    if (svg) svg.setAttribute('viewBox', viewBoxStr());
+    syncViewUI();
+  }
+
+  function syncViewUI() {
+    const v = viewState();
+    const pct = Math.round(v.z * 100) + '%';
+    document.querySelectorAll('[data-view-label]').forEach((el) => { el.textContent = pct; });
+    document.querySelectorAll('[data-view-zoom="out"]').forEach((el) => { el.disabled = v.z <= 1; });
+    document.querySelectorAll('[data-view-zoom="in"]').forEach((el) => { el.disabled = v.z >= 4; });
+  }
+
+  /** Zoom al cursor dentro del plano (sin re-render para que sea fluido). */
+  function zoomAt(factor, focus) {
+    const v = viewState();
+    const z0 = v.z;
+    const z1 = Math.max(1, Math.min(4, z0 * factor));
+    if (Math.abs(z1 - z0) < 0.001) return;
+    const f = focus || { x: 500 + v.x, y: 350 + v.y };
+    const left = 500 + v.x - 500 / z0, top = 350 + v.y - 350 / z0;
+    const fx = (f.x - left) / (1000 / z0), fy = (f.y - top) / (700 / z0);
+    v.z = z1;
+    v.x = f.x - fx * (1000 / z1) + 500 / z1 - 500;
+    v.y = f.y - fy * (700 / z1) + 350 / z1 - 350;
+    viewState();
+    applyViewBox();
+  }
+
+  /* ---------- Plano de fondo: posición, escala y paneo ---------- */
+  function planState(s) {
+    s.planView = s.planView || {};
+    const pv = s.planView;
+    pv.scale = Math.max(0.35, Math.min(8, Number(pv.scale) || 1));
+    pv.x = Math.max(-6000, Math.min(6000, Number(pv.x) || 0));
+    pv.y = Math.max(-6000, Math.min(6000, Number(pv.y) || 0));
+    return pv;
+  }
+
+  function planTransform(s) {
+    const pv = planState(s);
+    return 'translate(' + pv.x.toFixed(2) + ' ' + pv.y.toFixed(2) + ') translate(500 350) scale(' + pv.scale.toFixed(4) + ') translate(-500 -350)';
+  }
+
+  function planZoom(factor, focus) {
+    const p = store().getProject(ctx.id);
+    if (!p || !p.survey || !p.survey.image) return;
+    const s = p.survey;
+    const pv = planState(s);
+    const s0 = pv.scale;
+    const s1 = Math.max(0.35, Math.min(8, s0 * factor));
+    if (Math.abs(s1 - s0) < 0.0001) return;
+    const f = focus || { x: 500, y: 350 };
+    // punto de la imagen bajo el cursor
+    const lx = (f.x - pv.x - 500) / s0 + 500;
+    const ly = (f.y - pv.y - 350) / s0 + 350;
+    pv.scale = s1;
+    pv.x = f.x - 500 - s1 * (lx - 500);
+    pv.y = f.y - 350 - s1 * (ly - 350);
+    applyPlanTransform();
+  }
+
+  function applyPlanTransform() {
+    const p = store().getProject(ctx.id);
+    if (!p || !p.survey) return;
+    const img = document.querySelector('#surveySvg .plan-img');
+    if (img) img.setAttribute('transform', planTransform(p.survey));
+    document.querySelectorAll('[data-plan-scale]').forEach((el) => { el.textContent = Math.round(planState(p.survey).scale * 100) + '%'; });
+  }
+
+  function planReset() {
+    const p = ctx.id && store().getProject(ctx.id);
+    if (!p || !p.survey) return;
+    p.survey.planView = { x: 0, y: 0, scale: 1 };
+    store().save();
+    applyPlanTransform();
+    SC.ui.toast('Plano ajustado al lienzo', 'ok');
+  }
+
+  /* ---------- Equipos activos: tamaños, puertos y dibujo ---------- */
+  const NODE_TYPES = {
+    nvr: { label: 'NVR / Grabador', tag: 'NVR', w: 150, h: 88, ports: 8 },
+    switch: { label: 'Switch PoE', tag: 'SW', w: 150, h: 70, ports: 8 },
+    rack: { label: 'Rack', tag: 'RACK', w: 96, h: 164, ports: 0 },
+    ap: { label: 'Access point', tag: 'AP', w: 84, h: 54, ports: 1 }
+  };
+
+  function nodeDefaults(type) {
+    const key = NODE_TYPES[type] ? type : 'nvr';
+    const d = NODE_TYPES[key];
+    return { type: key, w: d.w, h: d.h, ports: d.ports };
+  }
+
+  function ensureNode(n) {
+    const d = nodeDefaults(n.type);
+    n.type = d.type;
+    n.w = Math.max(50, Math.min(420, Number(n.w) || d.w));
+    n.h = Math.max(34, Math.min(420, Number(n.h) || d.h));
+    if (n.ports == null) n.ports = d.ports;
+    n.ports = Math.max(0, Math.min(48, Math.round(Number(n.ports) || 0)));
+    return n;
+  }
+
+  function nodeTag(n) { return (NODE_TYPES[n.type] || NODE_TYPES.nvr).tag; }
+
+  /** Puertos reales del equipo (PoE + uplink), usados en el dibujo y el dossier. */
+  function nodePorts(n) {
+    ensureNode(n);
+    const list = [];
+    if (n.type === 'rack') {
+      for (let i = 0; i < 8; i++) list.push({ kind: 'patch', label: 'P' + (i + 1) });
+      list.push({ kind: 'uplink', label: 'UP' });
+      return list;
+    }
+    const poe = n.type === 'ap' ? 0 : n.ports;
+    for (let i = 0; i < poe; i++) list.push({ kind: 'poe', label: String(i + 1) });
+    list.push({ kind: 'uplink', label: n.type === 'switch' ? 'UP' : 'LAN' });
+    if (n.type === 'nvr') list.push({ kind: 'power', label: 'PWR' });
+    return list;
+  }
+
+  function portRect(cls, x, y, w, h, title) {
+    return '<rect class="port ' + cls + '" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="1">' +
+      (title ? '<title>' + esc(title) + '</title>' : '') + '</rect>';
+  }
+
+  function poeGrid(n, x0, y0, w, h, rows) {
+    const poe = Math.max(0, Math.min(48, Number(n.ports) || 0));
+    if (!poe) return '';
+    const r = Math.max(1, Math.min(rows || 1, poe));
+    const cols = Math.ceil(poe / r);
+    const gap = 2.2;
+    const pw = Math.max(3.6, Math.min(14, (w - gap * (cols - 1)) / cols));
+    const ph = Math.max(4, Math.min(11, (h - gap * (r - 1)) / r));
+    let out = '';
+    for (let i = 0; i < poe; i++) {
+      const col = i % cols, row = Math.floor(i / cols);
+      const x = x0 + col * (pw + gap), y = y0 + row * (ph + gap);
+      out += portRect('port-poe', x, y, pw, ph, 'Puerto PoE ' + (i + 1));
+      if (pw >= 7 && ph >= 7) out += '<text class="port-num" x="' + (x + pw / 2).toFixed(1) + '" y="' + (y + ph / 2 + 1.9).toFixed(1) + '">' + (i + 1) + '</text>';
+    }
+    return out;
+  }
+
+  function nodeInnerSVG(n, print) {
+    ensureNode(n);
+    const w = n.w, h = n.h, L = -w / 2, T = -h / 2, R = w / 2, B = h / 2;
+    const sel = !print && n.id === ctx.selectedNode;
+    const tag = nodeTag(n);
+    let inner = '<rect class="node-box" x="' + L + '" y="' + T + '" width="' + w + '" height="' + h + '" rx="4"/>';
+
+    if (n.type === 'rack') {
+      inner += '<rect class="node-rack-rail" x="' + (L + 4) + '" y="' + (T + 4) + '" width="4" height="' + (h - 8) + '"/>' +
+        '<rect class="node-rack-rail" x="' + (R - 8) + '" y="' + (T + 4) + '" width="4" height="' + (h - 8) + '"/>';
+      const units = 7, uh = (h - 16) / units;
+      for (let i = 0; i < units; i++) {
+        const y = T + 8 + i * uh;
+        inner += '<rect class="node-unit" x="' + (L + 10) + '" y="' + (y + 1).toFixed(1) + '" width="' + (w - 20) + '" height="' + (uh - 3).toFixed(1) + '" rx="1"/>';
+        if (i === 0) {
+          for (let k = 0; k < 8; k++) inner += portRect('port-patch', L + 13 + k * ((w - 28) / 8), y + uh / 2 - 2.4, Math.max(2.6, (w - 30) / 10), 4.8, 'Patch panel ' + (k + 1));
+        } else if (i === 1 || i === 3 || i === 5) {
+          inner += '<circle class="node-led" cx="' + (L + 15) + '" cy="' + (y + uh / 2) + '" r="1.7"/>' +
+            '<circle class="node-led orange" cx="' + (L + 20) + '" cy="' + (y + uh / 2) + '" r="1.7"/>';
+          for (let v = 0; v < 4; v++) inner += '<line class="node-vent" x1="' + (R - 18 - v * 4) + '" y1="' + (y + uh / 2 - 3) + '" x2="' + (R - 18 - v * 4) + '" y2="' + (y + uh / 2 + 3) + '"/>';
+        }
+      }
+      inner += '<text class="node-txt" x="0" y="' + (T + 11) + '" text-anchor="middle">' + tag + '</text>';
+    } else if (n.type === 'ap') {
+      inner += '<line class="node-antenna" x1="-10" y1="' + (T + 2) + '" x2="-20" y2="' + (T - 16) + '"/>' +
+        '<line class="node-antenna" x1="10" y1="' + (T + 2) + '" x2="20" y2="' + (T - 16) + '"/>' +
+        '<rect class="node-face" x="' + (L + 5) + '" y="' + (T + 5) + '" width="' + (w - 10) + '" height="' + (h - 18) + '" rx="3"/>' +
+        '<circle class="node-led" cx="0" cy="' + (T + 5 + (h - 18) / 2) + '" r="3"/>' +
+        '<text class="node-txt" x="0" y="' + (B - 9) + '" text-anchor="middle">AP</text>' +
+        portRect('port-uplink', -5, B - 7, 10, 5, 'Puerto LAN / uplink') +
+        '<text class="node-cap" x="' + (R - 3) + '" y="' + (B - 2) + '" text-anchor="end">LAN</text>';
+    } else {
+      const isNvr = n.type === 'nvr';
+      const faceH = Math.max(16, Math.min(30, h * 0.34));
+      inner += '<rect class="node-face" x="' + (L + 5) + '" y="' + (T + 5) + '" width="' + (w - 10) + '" height="' + faceH + '" rx="2"/>' +
+        '<rect class="node-screen" x="' + (L + 10) + '" y="' + (T + 9) + '" width="' + Math.max(26, w * 0.4) + '" height="' + (faceH - 8) + '" rx="1"/>' +
+        '<text class="node-screen-txt" x="' + (L + 14) + '" y="' + (T + 9 + (faceH - 8) / 2 + 3) + '">' + tag + '</text>' +
+        '<circle class="node-led" cx="' + (R - 26) + '" cy="' + (T + 5 + faceH / 2) + '" r="2"/>' +
+        '<circle class="node-led orange" cx="' + (R - 18) + '" cy="' + (T + 5 + faceH / 2) + '" r="2"/>' +
+        '<text class="node-cap" x="' + (R - 10) + '" y="' + (T + 5 + faceH / 2 + 3) + '" text-anchor="end">' + (isNvr ? 'NVR' : 'PoE') + '</text>';
+
+      const bayY = T + 5 + faceH + 5;
+      const bayH = B - bayY - 7;
+      const bayW = w - 16;
+      inner += '<rect class="node-bay" x="' + (L + 8) + '" y="' + bayY + '" width="' + bayW + '" height="' + bayH + '" rx="2"/>';
+      const upW = Math.max(11, Math.min(20, w * 0.12));
+      const gridW = bayW - upW - 12;
+      const poe = n.type === 'switch' ? n.ports : n.ports;
+      const rows = n.type === 'switch' ? 2 : (poe > 8 ? 2 : 1);
+      inner += poeGrid(n, L + 11, bayY + 3, gridW, bayH - 6, rows);
+      const ux = R - 9 - upW;
+      inner += portRect('port-uplink', ux, bayY + 4, upW, Math.max(5, bayH - 12), 'Uplink / troncal');
+      inner += '<text class="node-cap" x="' + (ux + upW / 2) + '" y="' + (B - 9) + '" text-anchor="middle">' + (isNvr ? 'LAN' : 'UP') + '</text>';
+      if (isNvr) inner += portRect('port-power', L + 10, bayY + bayH - 8, 7, 5, 'Alimentación');
+    }
+
+    inner += '<text class="node-label" x="0" y="' + (B + 14) + '" text-anchor="middle">' + esc(n.label || tag) + '</text>';
+    inner += '<rect class="node-hit" data-node="' + n.id + '" x="' + L + '" y="' + T + '" width="' + w + '" height="' + h + '" fill="transparent"/>';
+    if (sel) {
+      inner += '<rect class="node-sel-frame" x="' + (L - 4) + '" y="' + (T - 4) + '" width="' + (w + 8) + '" height="' + (h + 8) + '" rx="5"/>' +
+        '<g class="node-resize" data-node-resize="' + n.id + '">' +
+          '<rect x="' + (R - 3) + '" y="' + (B - 3) + '" width="9" height="9" rx="1.5"/>' +
+          '<path d="M' + (R + 1) + ' ' + (B + 3) + ' L' + (R + 3) + ' ' + (B + 1) + ' M' + (R - 1) + ' ' + (B + 4) + ' L' + (R + 4) + ' ' + (B - 1) + '"/>' +
+        '</g>';
+    }
+    return inner;
+  }
+
+  function nodeSVG(n, print) {
+    const sel = !print && n.id === ctx.selectedNode;
+    return '<g class="node-g node-' + n.type + (sel ? ' selected' : '') + '" data-node-g="' + n.id + '" transform="translate(' + n.x + ',' + n.y + ')">' +
+      nodeInnerSVG(n, print) + '</g>';
   }
 
   function toolBtn(t) {
@@ -369,6 +612,35 @@ window.SC = window.SC || {};
         : '<div class="' + cls + '">' + inner + '</div>';
     }).join('') + '</div>';
 
+    const fsBar = !ctx.fullscreen ? '' : '<div class="canvas-fs-bar">' +
+      '<div class="tool-group fs-tools" role="toolbar" aria-label="Herramientas en pantalla completa">' +
+        TOOLS.map((t) => '<button type="button" class="tool-btn' + (ctx.tool === t.id ? ' active' : '') + '" data-fs-tool="' + t.id + '" title="' + esc(t.label) + ' (' + t.key + ')">' +
+          SC.ui.icon(t.icon, 15) + '<span>' + esc(t.label) + '</span></button>').join('') +
+      '</div>' +
+      '<div class="tool-group">' +
+        (s.image ? '<button type="button" class="btn btn-sm" data-act="plan-adjust">' + SC.ui.icon('image', 14) + ' Ajustar plano</button>' : '') +
+        '<span class="zoom-group">' +
+          '<button type="button" class="icon-btn" data-view-zoom="out" title="Alejar">' + SC.ui.icon('minus', 14) + '</button>' +
+          '<span class="tiny mono" data-view-label>' + Math.round(z * 100) + '%</span>' +
+          '<button type="button" class="icon-btn" data-view-zoom="in" title="Acercar">' + SC.ui.icon('plus', 14) + '</button>' +
+          '<button type="button" class="icon-btn" data-view-zoom="reset" title="Vista 100%">' + SC.ui.icon('target', 14) + '</button>' +
+        '</span>' +
+        '<button type="button" class="btn btn-sm btn-primary" data-act="survey-fullscreen">' + SC.ui.icon('compress', 14) + ' Salir</button>' +
+      '</div>' +
+    '</div>';
+
+    const planCtl = (!ctx.planAdjust || !s.image) ? '' : '<div class="plan-ctl">' +
+      '<b>Ajustar plano de fondo</b>' +
+      '<div class="row" style="gap:4px">' +
+        '<button type="button" class="icon-btn" data-act="plan-zoom-out" title="Alejar imagen">' + SC.ui.icon('minus', 14) + '</button>' +
+        '<span class="tiny mono" data-plan-scale>' + Math.round(planState(s).scale * 100) + '%</span>' +
+        '<button type="button" class="icon-btn" data-act="plan-zoom-in" title="Acercar imagen">' + SC.ui.icon('plus', 14) + '</button>' +
+        '<button type="button" class="btn btn-sm" data-act="plan-reset">Ajustar</button>' +
+        '<button type="button" class="btn btn-sm btn-primary" data-act="plan-adjust">' + SC.ui.icon('check', 13) + ' Listo</button>' +
+      '</div>' +
+      '<span class="tiny muted">Arrastra la imagen · rueda del mouse = zoom · Esc para salir</span>' +
+    '</div>';
+
     return '' +
       '<div class="survey">' +
         '<div class="survey-main">' +
@@ -378,16 +650,18 @@ window.SC = window.SC || {};
               '<button type="button" class="btn btn-sm' + (ctx.draft ? ' btn-primary' : ' hidden') + '" data-act="draft-finish">' + SC.ui.icon('check', 14) + ' Terminar</button>' +
               '<button type="button" class="btn btn-sm' + (ctx.draft ? '' : ' hidden') + '" data-act="draft-cancel">Cancelar trazo</button>' +
               '<label class="btn btn-sm" style="cursor:pointer">' + SC.ui.icon('upload', 15) + ' Plano PDF / imagen<input type="file" id="planFile" accept=".pdf,application/pdf,image/*" class="hidden"></label>' +
+              (s.image ? '<button type="button" class="btn btn-sm' + (ctx.planAdjust ? ' btn-primary' : '') + '" data-act="plan-adjust" title="Mover y escalar la imagen de fondo">' + SC.ui.icon('image', 14) + ' Ajustar plano</button>' : '') +
               (s.image ? '<button type="button" class="btn btn-sm btn-ghost" data-act="plan-clear">Quitar plano</button>' : '') +
               '<span class="scale-field"><span class="tiny muted">Ancho real</span>' +
                 '<input class="input" type="number" min="3" max="400" step="0.1" data-survey="widthM" value="' + (s.widthM || 20) + '" title="Ancho real del plano en metros (define la escala)">' +
                 '<span class="tiny muted">m</span></span>' +
               '<span class="zoom-group">' +
-                '<button type="button" class="icon-btn" data-zoom="out" title="Alejar"' + (z <= 1 ? ' disabled' : '') + '>' + SC.ui.icon('minus', 14) + '</button>' +
-                '<span class="tiny mono" id="zoomLabel">' + Math.round(z * 100) + '%</span>' +
-                '<button type="button" class="icon-btn" data-zoom="in" title="Acercar"' + (z >= 4 ? ' disabled' : '') + '>' + SC.ui.icon('plus', 14) + '</button>' +
-                '<button type="button" class="icon-btn" data-zoom="reset" title="Zoom 100%">' + SC.ui.icon('target', 14) + '</button>' +
+                '<button type="button" class="icon-btn" data-view-zoom="out" title="Alejar"' + (z <= 1 ? ' disabled' : '') + '>' + SC.ui.icon('minus', 14) + '</button>' +
+                '<span class="tiny mono" data-view-label id="zoomLabel">' + Math.round(z * 100) + '%</span>' +
+                '<button type="button" class="icon-btn" data-view-zoom="in" title="Acercar"' + (z >= 4 ? ' disabled' : '') + '>' + SC.ui.icon('plus', 14) + '</button>' +
+                '<button type="button" class="icon-btn" data-view-zoom="reset" title="Zoom 100%">' + SC.ui.icon('target', 14) + '</button>' +
               '</span>' +
+              '<button type="button" class="icon-btn" data-act="survey-fullscreen" title="Diseñar a pantalla completa">' + SC.ui.icon(ctx.fullscreen ? 'compress' : 'expand', 15) + '</button>' +
               '<button type="button" class="icon-btn" data-act="survey-undo" title="Deshacer (Ctrl+Z)">' + SC.ui.icon('undo', 15) + '</button>' +
             '</div>' +
           '</div>' +
@@ -410,7 +684,8 @@ window.SC = window.SC || {};
                 '<button type="button" class="btn btn-sm" data-plan-open>' + SC.ui.icon('eye', 14) + ' Ver PDF</button>' +
               '</div>'
             : '') +
-          '<div class="survey-canvas' + (ctx.tool && ctx.tool !== 'select' ? ' drawing' : '') + '" id="surveyCanvas">' + surveySVG(p) +
+          '<div class="survey-canvas' + (ctx.tool && ctx.tool !== 'select' ? ' drawing' : '') + (ctx.fullscreen ? ' fs' : '') + (ctx.planAdjust ? ' plan-adjust' : '') + '" id="surveyCanvas">' + surveySVG(p) +
+            fsBar + planCtl +
             (!cams.length && !ctx.draft
               ? '<div class="canvas-onboard">' +
                   '<span class="co-kicker">Empieza aquí</span>' +
@@ -424,15 +699,23 @@ window.SC = window.SC || {};
                 '</div>'
               : '') +
           '</div>' +
-          '<div class="canvas-legend" aria-hidden="true">' +
+          '<div class="canvas-legend" role="group" aria-label="Leyenda de colores y símbolos">' +
+            '<span class="lg-title">Conexiones</span>' +
+            '<span><i class="lg-utp"></i>UTP Cat6 (cobre)</span>' +
+            '<span><i class="lg-fibra"></i>Fibra óptica</span>' +
+            '<span><i class="lg-over"></i>Excede el límite</span>' +
+            '<span><i class="lg-poe"></i>Puerto PoE</span>' +
+            '<span><i class="lg-uplink"></i>Uplink / troncal</span>' +
+            '<span><i class="lg-lan"></i>Puerto LAN</span>' +
+            '<span class="lg-title">Plano</span>' +
             '<span><i class="lg-cam"></i>Cámara</span><span><i class="lg-cone"></i>Cobertura</span><span><i class="lg-rot"></i>Tirador de giro ◉</span>' +
-            '<span><i class="lg-utp"></i>UTP Cat6</span><span><i class="lg-fibra"></i>Fibra</span>' +
+            '<span><i class="lg-node"></i>NVR / Rack / Switch</span>' +
             '<span><i class="lg-wall"></i>Muro</span><span><i class="lg-zone"></i>Zona</span>' +
             '<span><i class="lg-cote"></i>Cota</span>' +
             '<span class="canvas-scale">Escala: 1000 u = ' + (s.widthM || 20) + ' m · 1 m = ' + (s.widthM ? Math.round(1000 / s.widthM) : 50) + ' u · ' + Math.round((s.widthM || 20) * 0.7) + ' × ' + (s.widthM || 20) + ' m</span>' +
           '</div>' +
-          '<p class="hint mt-8">' + (s.image ? 'El plano está de fondo; si no coincide la cuadrícula, usa “Calibrar” con dos puntos de distancia conocida o ajusta “Ancho real”. ' : '') +
-            'Los conos muestran cobertura según FOV y alcance. Las rutas de cable se convierten a metros con la escala del plano (incluyen bajada, reserva de rack y % de holgura).</p>' +
+          '<p class="hint mt-8">' + (s.image ? 'Usa <b>Ajustar plano</b> para mover y escalar la imagen de fondo, o <b>Alt + arrastrar</b> para desplazarla. ' : '') +
+            'Los conos muestran cobertura según FOV y alcance. Las rutas de cable se convierten a metros con la escala del plano (incluyen bajada, reserva de rack y % de holgura). <b>Pantalla completa</b> amplía el plano para diseñar con precisión.</p>' +
           (links.missing.length && cams.length
             ? '<div class="notice mt-8">' + SC.ui.icon('route', 15) + '<span>' + links.missing.length + ' cámara' + (links.missing.length > 1 ? 's' : '') + ' sin ruta de cable trazada: ' + esc(links.missing.map((c) => c.label).join(', ')) + '. Usa la herramienta <b>Cableado</b>.</span></div>'
             : '') +
@@ -456,16 +739,30 @@ window.SC = window.SC || {};
           '</div>' +
           (sel ? camForm(sel, p) : '') +
           (nodeSel
-            ? '<div class="cam-form" id="nodeForm">' +
-                '<div class="row between"><b class="small">Equipo activo</b>' +
-                  '<button type="button" class="icon-btn" data-node-del="' + nodeSel.id + '" title="Eliminar equipo">' + SC.ui.icon('x', 14) + '</button></div>' +
-                '<div class="field"><label>Etiqueta</label><input class="input" data-node-field="label" value="' + esc(nodeSel.label || '') + '"></div>' +
-                '<div class="field"><label>Tipo de equipo</label><select class="select" data-node-field="type">' +
-                  [['nvr', 'NVR / Grabador'], ['rack', 'Rack'], ['switch', 'Switch PoE'], ['ap', 'Access point']].map((x) =>
-                    '<option value="' + x[0] + '"' + (nodeSel.type === x[0] ? ' selected' : '') + '>' + x[1] + '</option>').join('') +
-                '</select></div>' +
-                '<div class="hint">Arrástralo en el plano para moverlo. Las rutas de cable pueden terminar aquí.</div>' +
-              '</div>'
+            ? (function () {
+                ensureNode(nodeSel);
+                const portOpts = nodeSel.type === 'nvr' ? [4, 8, 16, 32] : nodeSel.type === 'switch' ? [8, 16, 24] : [1, 2, 4];
+                return '<div class="cam-form" id="nodeForm">' +
+                  '<div class="row between"><b class="small">Equipo activo</b>' +
+                    '<button type="button" class="icon-btn" data-node-del="' + nodeSel.id + '" title="Eliminar equipo">' + SC.ui.icon('x', 14) + '</button></div>' +
+                  '<div class="field"><label>Etiqueta</label><input class="input" data-node-field="label" value="' + esc(nodeSel.label || '') + '"></div>' +
+                  '<div class="field"><label>Tipo de equipo</label><select class="select" data-node-field="type">' +
+                    [['nvr', 'NVR / Grabador'], ['rack', 'Rack'], ['switch', 'Switch PoE'], ['ap', 'Access point']].map((x) =>
+                      '<option value="' + x[0] + '"' + (nodeSel.type === x[0] ? ' selected' : '') + '>' + x[1] + '</option>').join('') +
+                  '</select></div>' +
+                  (nodeSel.type === 'rack' ? '' :
+                    '<div class="field"><label>Puertos PoE</label><select class="select" data-node-field="ports">' +
+                      portOpts.map((p) => '<option value="' + p + '"' + (Number(nodeSel.ports) === p ? ' selected' : '') + '>' + p + ' puertos</option>').join('') +
+                    '</select></div>') +
+                  '<div class="field"><label>Tamaño del equipo (unidades del plano)</label>' +
+                    '<div class="row" style="gap:6px">' +
+                      '<input class="input" type="number" min="50" max="420" step="2" data-node-field="w" value="' + Math.round(nodeSel.w) + '" title="Ancho">' +
+                      '<span class="tiny muted">×</span>' +
+                      '<input class="input" type="number" min="34" max="420" step="2" data-node-field="h" value="' + Math.round(nodeSel.h) + '" title="Alto">' +
+                    '</div></div>' +
+                  '<div class="hint">Arrástralo para moverlo · tira del <b>cuadradito de la esquina</b> para redimensionarlo · los puertos PoE (naranja) y uplink (verde) se dibujan según el equipo. Las rutas de cable pueden terminar aquí.</div>' +
+                '</div>';
+              })()
             : '') +
         '</aside>' +
       '</div>';
@@ -559,9 +856,10 @@ window.SC = window.SC || {};
     return { x: Math.round((mx - uy * 12 + 3) * 10) / 10, y: Math.round((my + ux * 12 - 3) * 10) / 10 };
   }
 
-  function cablePoints(cable, cam) {
+  function cablePoints(cable, cam, node) {
     const pts = ((cable && cable.points) || []).map((p) => ({ x: p.x, y: p.y }));
     if (cam && pts.length) pts[0] = { x: cam.x, y: cam.y };
+    if (node && pts.length) pts[pts.length - 1] = { x: node.x, y: node.y };
     return pts;
   }
 
@@ -627,24 +925,30 @@ window.SC = window.SC || {};
     '</g>';
   }
 
-  function surveySVG(p) {
+  function surveySVG(p, opts) {
     const s = ensureSurvey(p);
+    const print = !!(opts && opts.print);
     const ppm = 1000 / (s.widthM || 20);
     const cams = s.cameras;
     const nodes = s.nodes;
     const shapes = s.shapes;
     const cables = s.cables;
-    const z = Math.max(1, Math.min(4, (ctx.view && ctx.view.z) || 1));
-    const vw = 1000 / z, vh = 700 / z, vx = 500 - vw / 2, vy = 350 - vh / 2;
+    const selCam = print ? null : ctx.selected;
+    const selNode = print ? null : ctx.selectedNode;
 
-    const bg = s.image
-      ? '<image href="' + s.image + '" x="0" y="0" width="1000" height="700" preserveAspectRatio="' + (s.planDoc ? 'xMidYMid meet' : 'xMidYMid slice') + '"/>'
-      : '<defs><pattern id="grid1" width="' + ppm + '" height="' + ppm + '" patternUnits="userSpaceOnUse">' +
-          '<path d="M' + ppm + ' 0H0v' + ppm + '" fill="none" stroke="var(--canvas-grid)" stroke-width="1"/></pattern></defs>' +
-        '<rect width="1000" height="700" fill="var(--canvas-bg)"/>' +
-        '<rect width="1000" height="700" fill="url(#grid1)"/>' +
-        '<rect x="30" y="30" width="940" height="640" fill="none" stroke="var(--canvas-line)" stroke-width="2"/>' +
-        '<text x="42" y="52" fill="var(--canvas-text)" font-size="13" font-family="monospace">PLANO ESQUEMÁTICO · ' + (s.widthM || 20) + ' m de ancho</text>';
+    const grid = '<defs><pattern id="grid1" width="' + ppm.toFixed(2) + '" height="' + ppm.toFixed(2) + '" patternUnits="userSpaceOnUse">' +
+        '<path d="M' + ppm.toFixed(2) + ' 0H0v' + ppm.toFixed(2) + '" fill="none" stroke="var(--canvas-grid)" stroke-width="1"/></pattern></defs>' +
+      '<rect width="1000" height="700" fill="var(--canvas-bg)"/>' +
+      '<rect width="1000" height="700" fill="url(#grid1)"/>';
+
+    const planImg = s.image
+      ? '<image class="plan-img" href="' + s.image + '" x="0" y="0" width="1000" height="700" transform="' + planTransform(s) + '" preserveAspectRatio="' + (s.planDoc ? 'xMidYMid meet' : 'xMidYMid slice') + '"/>'
+      : '';
+
+    const bg = grid +
+      '<rect x="30" y="30" width="940" height="640" fill="none" stroke="var(--canvas-line)" stroke-width="2"/>' +
+      (s.image ? '' : '<text x="42" y="52" fill="var(--canvas-text)" font-size="13" font-family="monospace">PLANO ESQUEMÁTICO · ' + (s.widthM || 20) + ' m de ancho</text>') +
+      planImg;
 
     const shapesHTML = shapes.map((sh) => shapeSVG(sh, s)).join('');
 
@@ -652,36 +956,29 @@ window.SC = window.SC || {};
     const cablesHTML = links.rows.map((row) => {
       const cb = cables.find((x) => x.id === row.id);
       if (!cb) return '';
-      const pts = cablePoints(cb, row.cam);
-      const isSel = row.camId && row.camId === ctx.selected;
+      const railEnd = cb.nodeId ? (nodes.find((n) => n.id === cb.nodeId) || null) : null;
+      const pts = cablePoints(cb, row.cam, railEnd);
+      const isSel = !print && row.camId && row.camId === selCam;
       const cls = 'cable cable-' + row.type + (row.over ? ' cable-over' : '') + (isSel ? ' cable-sel' : '');
-      const last = pts[pts.length - 1] || { x: 0, y: 0 };
       const lb = cableLabelPos(pts);
-      return '<g class="cable-g" data-cable-g="' + cb.id + '">' +
+      const last = pts[pts.length - 1];
+      return '<g class="cable-g' + (isSel ? ' selected' : '') + '" data-cable-g="' + cb.id + '">' +
         '<polyline class="' + cls + '" points="' + svgPts(pts) + '"/>' +
         '<polyline class="cable-hit" data-cable-hit="' + cb.id + '" points="' + svgPts(pts) + '"/>' +
-        '<text class="cable-label" x="' + lb.x + '" y="' + lb.y + '">' + row.totalM.toFixed(1) + ' m' + (row.type === 'fibra' ? ' · FO' : '') + '</text>' +
-        pts.map((pt, i) => '<circle class="cable-pt" cx="' + pt.x + '" cy="' + pt.y + '" r="3"/>' +
+        '<text class="cable-label' + (row.over ? ' over' : '') + '" x="' + lb.x + '" y="' + lb.y + '">' + row.totalM.toFixed(1) + ' m' + (row.type === 'fibra' ? ' · FO' : '') + '</text>' +
+        (last ? '<circle class="cable-end cable-end-' + row.type + (row.over ? ' cable-end-over' : '') + '" cx="' + last.x + '" cy="' + last.y + '" r="4"/>' : '') +
+        pts.map((pt, i) => '<circle class="cable-pt cable-pt-' + row.type + (row.over ? ' cable-pt-over' : '') + '" cx="' + pt.x + '" cy="' + pt.y + '" r="3"/>' +
           '<circle class="cable-pt-hit" data-cable-pt="' + cb.id + ':' + i + '" cx="' + pt.x + '" cy="' + pt.y + '" r="10" fill="transparent"/>').join('') +
       '</g>';
     }).join('');
 
-    const nodesHTML = nodes.map((n) => {
-      const isSel = n.id === ctx.selectedNode;
-      const tag = n.type === 'switch' ? 'SW' : n.type === 'rack' ? 'RK' : n.type === 'ap' ? 'AP' : 'NVR';
-      return '<g class="node-g' + (isSel ? ' selected' : '') + '" data-node-g="' + n.id + '" transform="translate(' + n.x + ',' + n.y + ')">' +
-        '<rect class="node-box" x="-15" y="-15" width="30" height="30" rx="3"/>' +
-        '<text class="node-txt" y="4" text-anchor="middle">' + tag + '</text>' +
-        '<text class="node-label" y="29" text-anchor="middle">' + esc(n.label || 'NVR') + '</text>' +
-        '<rect class="node-hit" data-node="' + n.id + '" x="-22" y="-22" width="44" height="44" fill="transparent"/>' +
-      '</g>';
-    }).join('');
+    const nodesHTML = nodes.map((n) => nodeSVG(n, print)).join('');
 
     const cones = cams.map((c) => {
       const len = Math.max(12, (c.rangeM || 8) * ppm);
       const half = ((c.fov || 90) / 2) * Math.PI / 180;
       const w = Math.min(len * 2.2, len * Math.tan(half));
-      const sel = c.id === ctx.selected;
+      const sel = !print && c.id === selCam;
       return '<g class="cam-cone-g' + (sel ? ' selected' : '') + '" data-cam-g="' + c.id + '" transform="translate(' + c.x + ',' + c.y + ') rotate(' + (c.angle || 0) + ')">' +
         (sel ? '<circle class="rot-ring" r="54"/>' : '') +
         '<path class="cone" d="M0,0 L' + len.toFixed(1) + ',' + (-w).toFixed(1) + ' A' + len.toFixed(1) + ',' + len.toFixed(1) + ' 0 0 1 ' + len.toFixed(1) + ',' + w.toFixed(1) + ' Z"/>' +
@@ -694,7 +991,7 @@ window.SC = window.SC || {};
     }).join('');
 
     const bodies = cams.map((c, idx) => {
-      const sel = c.id === ctx.selected;
+      const sel = !print && c.id === selCam;
       return '<g class="cam-body-g' + (sel ? ' selected' : '') + '" data-cam-body="' + c.id + '" transform="translate(' + c.x + ',' + c.y + ')">' +
           '<circle class="cam-ring" r="15"/>' +
           '<circle class="cam-body" r="9"/>' +
@@ -704,13 +1001,13 @@ window.SC = window.SC || {};
         '<text class="cam-label" data-cam-label="' + c.id + '" x="' + (c.x + 14) + '" y="' + (c.y - 14) + '" pointer-events="none">' + esc(c.label) + '</text>';
     }).join('');
 
-    return '<svg id="surveySvg" viewBox="' + vx + ' ' + vy + ' ' + vw + ' ' + vh + '" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">' +
+    return '<svg id="' + (print ? 'printSvg' : 'surveySvg') + '" class="survey-svg' + (print ? ' print-svg' : '') + '" viewBox="' + (print ? '0 0 1000 700' : viewBoxStr()) + '" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">' +
       bg + '<g class="layer-shapes">' + shapesHTML + '</g>' +
       '<g class="layer-cables">' + cablesHTML + '</g>' +
       '<g class="layer-nodes">' + nodesHTML + '</g>' +
       '<g class="layer-cones">' + cones + '</g>' +
       '<g class="layer-cams">' + bodies + '</g>' +
-      draftSVG(p) + '</svg>';
+      (print ? '' : draftSVG(p)) + '</svg>';
   }
 
   /* ---------- Fotos del sitio ---------- */
@@ -857,7 +1154,8 @@ window.SC = window.SC || {};
               '<div class="t-row t-total"><span>Total</span><b>' + calc().money(t.total) + '</b></div>' +
               '<div class="t-row"><span>Margen bruto</span><b style="color:var(--ok)">' + calc().money(t.margin) + '</b></div>' +
             '</div>' +
-            '<button class="btn btn-primary btn-block mt-16" data-act="print-quote">' + SC.ui.icon('printer', 15) + ' Generar PDF</button>' +
+            '<button class="btn btn-primary btn-block mt-16" data-act="print-quote">' + SC.ui.icon('printer', 15) + ' Generar PDF de cotización</button>' +
+            '<button class="btn btn-block mt-8" data-act="print-dossier">' + SC.ui.icon('file', 15) + ' Dossier completo con plano y fotos</button>' +
           '</div></div>' +
           '<div class="card"><div class="card-head"><h2>Notas de la cotización</h2></div><div class="card-body">' +
             '<textarea class="textarea" data-quote-notes placeholder="Validez, condiciones de pago, garantía…">' + esc(q.notes || '') + '</textarea>' +
@@ -963,6 +1261,7 @@ window.SC = window.SC || {};
         '<div><b>Ingeniería del proyecto</b><div class="hint">Enlaces, PoE, switching, almacenamiento y DORI calculados con los datos del levantamiento.</div></div>' +
         '<div class="row wrap" style="gap:8px">' +
           '<a class="btn btn-sm" href="#/app/project/' + p.id + '/levantamiento">' + SC.ui.icon('route', 14) + ' Editar levantamiento</a>' +
+          '<button type="button" class="btn btn-sm" data-act="print-dossier">' + SC.ui.icon('file', 14) + ' Dossier PDF completo</button>' +
           '<button type="button" class="btn btn-primary btn-sm" data-act="design-to-quote">' + SC.ui.icon('card', 14) + ' Pasar diseño a cotización</button>' +
         '</div>' +
       '</div>' +
@@ -1130,6 +1429,222 @@ window.SC = window.SC || {};
     window.print();
   }
 
+  /* ---------- Dossier técnico completo (PDF) ---------- */
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = reject;
+      r.readAsDataURL(blob);
+    });
+  }
+
+  function decodeImage(src) {
+    return new Promise((resolve) => {
+      const im = new Image();
+      im.onload = () => resolve();
+      im.onerror = () => resolve();
+      im.src = src;
+    });
+  }
+
+  async function printDossier(id) {
+    const p = store().getProject(id);
+    if (!p) return;
+    const s = ensureSurvey(p);
+    const t = calc().projectTotals(p);
+    const d = calc().designSummary(p);
+    const links = calc().surveyLinks(s);
+    const acc = store().getAccount() || {};
+    const settings = store().getSettings();
+    const client = store().listClients().find((c) => c.id === p.clientId);
+    const date = new Date().toLocaleDateString('es-CL', { day: '2-digit', month: 'long', year: 'numeric' });
+    const money = (v) => calc().money(v);
+
+    SC.ui.toast('Preparando dossier con plano y fotos…', '');
+
+    const photos = [];
+    for (const ph of (p.photos || [])) {
+      try {
+        const blob = await SC.files.get('photo:' + p.id + ':' + ph.id);
+        if (!blob) continue;
+        photos.push({ data: await blobToDataUrl(blob), caption: ph.caption || ph.name || 'Foto del sitio' });
+      } catch (err) { /* foto no disponible */ }
+    }
+    await Promise.all(photos.map((ph) => decodeImage(ph.data)));
+
+    const camRows = s.cameras.map((c, i) => {
+      const lk = links.byCam(c.id);
+      const medium = lk ? (lk.type === 'fibra' ? 'Fibra óptica' : 'UTP Cat6') : '—';
+      const status = lk ? (lk.over ? 'Excede límite' : 'OK') : 'Sin ruta';
+      return '<tr>' +
+        '<td>' + (i + 1) + '</td>' +
+        '<td><b>' + esc(c.label) + '</b><div class="p-tiny">' + esc(c.model || (c.brand || '') || 'Genérica') + '</div></td>' +
+        '<td>' + esc(c.type) + '</td>' +
+        '<td class="p-right">' + c.mp + ' MP</td>' +
+        '<td class="p-right">' + (c.fov || 90) + '°</td>' +
+        '<td class="p-right">' + Math.round(Number(c.angle) || 0) + '°</td>' +
+        '<td class="p-right">' + (c.rangeM || 8) + ' m</td>' +
+        '<td class="p-right">' + (c.heightM || 3) + ' m</td>' +
+        '<td class="p-right">' + calc().cameraWatts(c) + ' W</td>' +
+        '<td class="p-right">' + calc().cameraBitrate(c) + ' Mbps</td>' +
+        '<td>' + medium + '</td>' +
+        '<td class="p-right">' + (lk ? lk.totalM.toFixed(1) + ' m' : '—') + '</td>' +
+        '<td class="' + (lk && lk.over ? 'p-bad' : '') + '">' + status + '</td>' +
+      '</tr>';
+    }).join('');
+
+    const cableRows = links.rows.map((r) => '<tr>' +
+      '<td>' + esc(r.label) + '</td>' +
+      '<td>' + (r.type === 'fibra' ? 'Fibra óptica' : 'UTP Cat6') + '</td>' +
+      '<td class="p-right">' + r.routeM.toFixed(1) + ' m</td>' +
+      '<td class="p-right">' + r.heightM.toFixed(1) + ' m</td>' +
+      '<td class="p-right">1,5 m</td>' +
+      '<td class="p-right">' + r.slackPct + '%</td>' +
+      '<td class="p-right"><b>' + r.totalM.toFixed(1) + ' m</b></td>' +
+      '<td class="p-right">' + r.limitM + ' m</td>' +
+      '<td class="' + (r.over ? 'p-bad' : '') + '">' + (r.over ? 'Excede: usar fibra' : 'OK') + '</td>' +
+    '</tr>').join('');
+
+    const nodeRows = s.nodes.map((n) => {
+      ensureNode(n);
+      const ports = nodePorts(n);
+      const by = {};
+      ports.forEach((pt) => { by[pt.kind] = (by[pt.kind] || 0) + 1; });
+      const portTxt = [
+        by.poe ? by.poe + ' PoE' : '',
+        by.patch ? by.patch + ' patch panel' : '',
+        by.uplink ? by.uplink + ' uplink' : '',
+        by.power ? by.power + ' alimentación' : ''
+      ].filter(Boolean).join(' + ') || '—';
+      return '<tr><td><b>' + esc(n.label) + '</b></td><td>' + (NODE_TYPES[n.type] ? NODE_TYPES[n.type].label : n.type) + '</td>' +
+        '<td>' + portTxt + '</td><td class="p-right">' + Math.round(n.w) + ' × ' + Math.round(n.h) + ' u</td>' +
+        '<td class="p-right">' + Math.round(n.x) + ', ' + Math.round(n.y) + '</td></tr>';
+    }).join('');
+
+    const shapeRows = s.shapes.map((sh) => {
+      const names = { wall: 'Muro', zone: 'Zona', note: 'Nota', measure: 'Cota' };
+      let detail = '';
+      if (sh.kind === 'measure' && sh.points && sh.points.length >= 2) detail = calc().polylineM(sh.points.slice(0, 2), s.widthM || 20).toFixed(2) + ' m';
+      else if (sh.kind === 'wall' || sh.kind === 'zone') detail = (sh.points || []).length + ' vértices';
+      else detail = sh.label || '—';
+      return '<tr><td>' + (names[sh.kind] || sh.kind) + '</td><td>' + esc(sh.label || '—') + '</td><td>' + esc(detail) + '</td></tr>';
+    }).join('');
+
+    const quoteRows = ((p.quote && p.quote.items) || []).map((i, n) => '<tr><td>' + (n + 1) + '</td><td>' + esc(i.desc) + '</td>' +
+      '<td class="p-right">' + i.qty + '</td><td class="p-right">' + money(i.price) + '</td><td class="p-right">' + money(i.qty * i.price) + '</td></tr>').join('');
+
+    const checkRows = (p.checklist || []).map((c) => '<tr><td class="p-check">' + (c.done ? '✓' : '—') + '</td><td class="' + (c.done ? 'p-ok' : '') + '">' + esc(c.text) + '</td></tr>').join('');
+    const doneChk = (p.checklist || []).filter((c) => c.done).length;
+    const chkPct = (p.checklist || []).length ? Math.round(doneChk / p.checklist.length * 100) : 0;
+
+    const doriRows = s.cameras.map((c) => {
+      const info = d.dori.find((x) => x.id === c.id) || {};
+      const pxm = info.pxm || calc().pxPerMeter(calc().hres(c.mp), c.rangeM || 8, c.fov || 90);
+      const lvl = calc().level(pxm);
+      return '<tr><td><b>' + esc(c.label) + '</b></td><td>' + esc(c.type) + '</td><td class="p-right">' + c.mp + ' MP</td>' +
+        '<td class="p-right">' + (c.fov || 90) + '°</td><td class="p-right">' + (c.rangeM || 8) + ' m</td><td class="p-right"><b>' + Math.round(pxm) + '</b></td>' +
+        '<td>' + lvl.label + '</td><td class="p-right">' + (info.detect || 0).toFixed(1) + ' m</td><td class="p-right">' + (info.observe || 0).toFixed(1) + ' m</td>' +
+        '<td class="p-right">' + (info.recognize || 0).toFixed(1) + ' m</td><td class="p-right">' + (info.identify || 0).toFixed(1) + ' m</td></tr>';
+    }).join('');
+
+    const sw = d.switch;
+    const planSVG = surveySVG(p, { print: true });
+    const scaleTxt = 'Escala: 1000 u = ' + (s.widthM || 20) + ' m · ' + Math.round((s.widthM || 20) * 0.7) + ' × ' + (s.widthM || 20) + ' m';
+
+    const html = '' +
+      '<div class="p-dossier">' +
+        '<div class="p-head">' +
+          '<div>' + (settings.logo ? '<img src="' + settings.logo + '" style="max-height:46px;margin-bottom:6px">' : '') +
+            '<h1>' + esc(settings.company || acc.company || 'SystCam') + '</h1>' +
+            '<div class="p-tiny">' + esc(settings.phone || '') + ' · ' + esc(settings.email || '') + '</div></div>' +
+          '<div class="p-right"><b>DOSSIER TÉCNICO</b><div>' + date + '</div><div>Proyecto N° ' + p.id.slice(-6).toUpperCase() + '</div></div>' +
+        '</div>' +
+
+        '<div class="p-section"><h2>1. Datos del proyecto</h2><div class="p-kv2">' +
+          '<div><span>Proyecto</span><b>' + esc(p.name) + '</b></div>' +
+          '<div><span>Cliente</span><b>' + esc(client ? client.name : 'Sin cliente') + '</b></div>' +
+          '<div><span>Contacto</span><b>' + esc(client ? (client.contact || '—') : '—') + '</b></div>' +
+          '<div><span>Teléfono / email</span><b>' + esc(client ? (client.phone || '') + ' ' + (client.email || '') : '—') + '</b></div>' +
+          '<div><span>Dirección</span><b>' + esc(p.address || '—') + '</b></div>' +
+          '<div><span>Tipo / estado</span><b>' + String(p.type || '').toUpperCase() + ' · ' + esc(SC.ui.statusLabel(p.status)) + '</b></div>' +
+          '<div><span>Cámaras / equipos</span><b>' + s.cameras.length + ' cámaras · ' + s.nodes.length + ' equipos</b></div>' +
+          '<div><span>Enlaces / cable total</span><b>' + links.count + ' enlaces · ' + links.totalM.toFixed(1) + ' m</b></div>' +
+        '</div>' +
+        (p.notes ? '<p class="p-note"><b>Notas del proyecto:</b> ' + esc(p.notes) + '</p>' : '') +
+        '</div>' +
+
+        '<div class="p-section p-break"><h2>2. Plano de levantamiento</h2>' +
+          '<div class="p-plan">' + planSVG + '</div>' +
+          '<div class="p-plan-foot"><span>' + scaleTxt + '</span><span class="p-legend">' +
+            '<i style="background:#c2410c"></i>UTP Cat6 · <i style="background:#a57c00"></i>Fibra · <i style="background:#b91c1c"></i>Excede límite · ' +
+            '<i style="background:#f26a1b"></i>Puerto PoE · <i style="background:#2f8f6d"></i>Uplink</span></div>' +
+          (s.image ? '' : '<p class="p-note">El proyecto no tiene imagen de plano cargada; se muestra la grilla esquemática con la escala configurada.</p>') +
+        '</div>' +
+
+        '<div class="p-section"><h2>3. Cámaras y enlaces</h2>' +
+          (camRows ? '<table><thead><tr><th>#</th><th>Cámara / modelo</th><th>Tipo</th><th class="p-right">Res.</th><th class="p-right">FOV</th><th class="p-right">Ángulo</th><th class="p-right">Alcance</th><th class="p-right">Altura</th><th class="p-right">PoE</th><th class="p-right">Bitrate</th><th>Medio</th><th class="p-right">Enlace</th><th>Estado</th></tr></thead><tbody>' + camRows + '</tbody></table>' : '<p class="p-note">Sin cámaras registradas.</p>') +
+        '</div>' +
+
+        '<div class="p-section"><h2>4. Cableado y rutas</h2>' +
+          (cableRows ? '<table><thead><tr><th>Cámara</th><th>Medio</th><th class="p-right">Ruta</th><th class="p-right">Bajada</th><th class="p-right">Reserva</th><th class="p-right">Holgura</th><th class="p-right">Total</th><th class="p-right">Límite</th><th>Estado</th></tr></thead><tbody>' + cableRows + '</tbody></table>' : '<p class="p-note">Sin rutas de cable trazadas.</p>') +
+          '<p class="p-note">Total = (ruta en plano + bajada + 1,5 m de reserva) × (1 + holgura). Límite UTP Cat6: 90 m de enlace permanente. Sobre 90 m se recomienda fibra óptica + conversor PoE.</p>' +
+        '</div>' +
+
+        '<div class="p-section"><h2>5. Equipos activos y puertos</h2>' +
+          (nodeRows ? '<table><thead><tr><th>Equipo</th><th>Tipo</th><th>Puertos</th><th class="p-right">Tamaño</th><th class="p-right">Posición</th></tr></thead><tbody>' + nodeRows + '</tbody></table>' : '<p class="p-note">Sin equipos activos (NVR, rack, switch o AP) en el plano.</p>') +
+        '</div>' +
+
+        (shapeRows ? '<div class="p-section"><h2>6. Zonas, muros, notas y cotas del plano</h2><table><thead><tr><th>Tipo</th><th>Etiqueta</th><th>Detalle</th></tr></thead><tbody>' + shapeRows + '</tbody></table></div>' : '') +
+
+        '<div class="p-section"><h2>7. Ingeniería: PoE, switching y almacenamiento</h2><div class="p-kv2">' +
+          '<div><span>Caudal de video</span><b>' + d.bwMbps + ' Mbps</b></div>' +
+          '<div><span>Uplink con overhead (+15%)</span><b>' + d.uplinkMbps.toFixed(1) + ' Mbps</b></div>' +
+          '<div><span>Troncal recomendada</span><b>' + d.trunkGbps + ' × 1 GbE</b></div>' +
+          '<div><span>Consumo PoE</span><b>' + d.poeW + ' W</b></div>' +
+          '<div><span>Presupuesto con holgura 25%</span><b>' + d.needW.toFixed(0) + ' W</b></div>' +
+          '<div><span>Switches PoE</span><b>' + (sw ? sw.count + ' × ' + sw.ports + ' puertos (' + sw.budgetW + ' W)' : '—') + '</b></div>' +
+          '<div><span>Grabación</span><b>' + (d.nvrChannels ? 'NVR ' + d.nvrChannels + ' canales' : '—') + '</b></div>' +
+          '<div><span>Almacenamiento</span><b>' + d.tb.toFixed(2) + ' TB · ' + d.hddCount + ' × 8 TB</b></div>' +
+          '<div><span>Retención</span><b>' + d.days + ' días · ' + d.hours + ' h/día</b></div>' +
+          '<div><span>Cable UTP / fibra</span><b>' + links.utpM.toFixed(1) + ' m · ' + links.boxes305 + ' caja(s) / ' + links.fibraM.toFixed(1) + ' m</b></div>' +
+        '</div><p class="p-note">TB = n × Mbps × 3600 × horas × días ÷ 8 ÷ 10⁶ × 1,10 (H.265). Discos de 8 TB con ~90% utilizable. Uplink +15%; presupuesto PoE +25%.</p></div>' +
+
+        '<div class="p-section"><h2>8. DORI por cámara (EN 62676-4)</h2>' +
+          (doriRows ? '<table><thead><tr><th>Cámara</th><th>Tipo</th><th class="p-right">Res.</th><th class="p-right">FOV</th><th class="p-right">Alcance</th><th class="p-right">px/m</th><th>Nivel</th><th class="p-right">Detectar</th><th class="p-right">Observar</th><th class="p-right">Reconocer</th><th class="p-right">Identificar</th></tr></thead><tbody>' + doriRows + '</tbody></table>' : '<p class="p-note">Sin cámaras para calcular DORI.</p>') +
+        '</div>' +
+
+        '<div class="p-section p-break"><h2>9. Cotización</h2>' +
+          '<table><thead><tr><th>#</th><th>Descripción</th><th class="p-right">Cant.</th><th class="p-right">P. unit.</th><th class="p-right">Total</th></tr></thead><tbody>' +
+          (quoteRows || '<tr><td colspan="5">Sin ítems en la cotización.</td></tr>') + '</tbody></table>' +
+          '<div class="p-totals">' +
+            '<div><span>Subtotal</span><span>' + money(t.subtotal) + '</span></div>' +
+            '<div><span>Descuento (' + t.discPct + '%)</span><span>-' + money(t.discount) + '</span></div>' +
+            '<div><span>IVA (' + t.taxPct + '%)</span><span>' + money(t.tax) + '</span></div>' +
+            '<div class="grand"><span>TOTAL</span><span>' + money(t.total) + '</span></div>' +
+          '</div>' +
+          '<p class="p-note">' + esc((p.quote && p.quote.notes) || 'Precios en USD referenciales. Validez de la oferta: 15 días. Equipos sujetos a disponibilidad.') + '</p>' +
+          '<div class="p-sign"><div>Firma vendedor</div><div>Firma cliente</div></div>' +
+        '</div>' +
+
+        '<div class="p-section"><h2>10. Checklist de instalación · ' + chkPct + '%</h2>' +
+          (checkRows ? '<table><thead><tr><th>OK</th><th>Tarea</th></tr></thead><tbody>' + checkRows + '</tbody></table>' : '<p class="p-note">Sin tareas registradas.</p>') +
+        '</div>' +
+
+        (photos.length ? '<div class="p-section p-break"><h2>11. Registro fotográfico</h2><div class="p-photos">' +
+          photos.map((ph) => '<figure><img src="' + ph.data + '" alt="' + esc(ph.caption) + '"><figcaption>' + esc(ph.caption) + '</figcaption></figure>').join('') +
+          '</div></div>' : '') +
+
+        (p.aiNotes ? '<div class="p-section"><h2>Notas del asistente</h2><p class="p-note" style="white-space:pre-wrap">' + esc(p.aiNotes) + '</p></div>' : '') +
+
+        '<div class="p-foot">Documento generado por SystCam · ' + date + ' · ' + esc(settings.company || acc.company || '') + '</div>' +
+      '</div>';
+
+    const area = document.getElementById('print-area');
+    area.innerHTML = html;
+    setTimeout(() => window.print(), 120);
+  }
+
   /* ---------- Interacción del levantamiento ---------- */
   let keyHandler = null;
   let finishDraftExternal = null;
@@ -1283,7 +1798,7 @@ window.SC = window.SC || {};
       }
       s.nodes.forEach((n) => {
         const dd = Math.hypot(n.x - pt.x, n.y - pt.y);
-        if (dd < bd) { bd = dd; best = { x: n.x, y: n.y }; }
+        if (dd < bd) { bd = dd; best = { x: n.x, y: n.y, nodeId: n.id }; }
       });
       return best || { x: clampX(pt.x), y: clampY(pt.y) };
     };
@@ -1319,17 +1834,17 @@ window.SC = window.SC || {};
 
     const addNodeAt = (pt) => {
       pushUndo();
-      const n = {
+      const n = Object.assign({
         id: store().uid('nd'), type: 'nvr',
         label: 'NVR' + (s.nodes.length ? ' ' + (s.nodes.length + 1) : ''),
         x: round1(clampX(pt.x)), y: round1(clampY(pt.y))
-      };
+      }, nodeDefaults('nvr'));
       s.nodes.push(n);
       ctx.selectedNode = n.id; ctx.selected = null;
       ctx.tool = 'select'; ctx.addMode = false; ctx._lastDown = null;
       store().save();
       SC.app.render();
-      SC.ui.toast('NVR colocado · arrástralo para moverlo · clic derecho para editarlo', 'ok');
+      SC.ui.toast('NVR colocado · arrástralo, tira de la esquina para redimensionarlo o clic derecho para editarlo', 'ok');
       return n;
     };
 
@@ -1425,7 +1940,8 @@ window.SC = window.SC || {};
     /** Redibuja en vivo una ruta (polilínea, etiqueta, vértices y zona de clic). */
     const refreshCableDOM = (cb) => {
       const cam = s.cameras.find((c) => c.id === cb.camId) || null;
-      const pts = cablePoints(cb, cam);
+      const nd = cb.nodeId ? (s.nodes.find((n) => n.id === cb.nodeId) || null) : null;
+      const pts = cablePoints(cb, cam, nd);
       const g = svg.querySelector('[data-cable-g="' + cb.id + '"]');
       if (!g) return;
       const poly = g.querySelector('.cable');
@@ -1433,12 +1949,16 @@ window.SC = window.SC || {};
       const hit = g.querySelector('.cable-hit');
       if (hit) hit.setAttribute('points', svgPts(pts));
       (cb.points || []).forEach((pt, i) => {
+        const p = pts[i] || pt;
         const h = g.querySelector('[data-cable-pt="' + cb.id + ':' + i + '"]');
         if (!h) return;
-        h.setAttribute('cx', pt.x); h.setAttribute('cy', pt.y);
+        h.setAttribute('cx', p.x); h.setAttribute('cy', p.y);
         const vis = h.previousElementSibling;
-        if (vis && vis.classList.contains('cable-pt')) { vis.setAttribute('cx', pt.x); vis.setAttribute('cy', pt.y); }
+        if (vis && vis.classList.contains('cable-pt')) { vis.setAttribute('cx', p.x); vis.setAttribute('cy', p.y); }
       });
+      const end = g.querySelector('.cable-end');
+      const last = pts[pts.length - 1];
+      if (end && last) { end.setAttribute('cx', last.x); end.setAttribute('cy', last.y); }
       const lab = g.querySelector('.cable-label');
       if (lab) {
         const info = calc().cableInfo(cb, s, cam);
@@ -1462,6 +1982,12 @@ window.SC = window.SC || {};
         const pts = d.points.map((pt) => ({ x: round1(pt.x), y: round1(pt.y) }));
         pts[0] = { x: cam.x, y: cam.y };
         const cable = { id: store().uid('cb'), camId: cam.id, type: 'utp', slack: 10, points: pts };
+        const lastDraft = d.points[d.points.length - 1];
+        const atNode = lastDraft && lastDraft.nodeId ? ps.nodes.find((n) => n.id === lastDraft.nodeId) : null;
+        if (atNode) {
+          cable.nodeId = atNode.id;
+          pts[pts.length - 1] = { x: round1(atNode.x), y: round1(atNode.y) };
+        }
         ps.cables.push(cable);
         ctx.draft = null;
         ctx.selected = cam.id;
@@ -1666,9 +2192,50 @@ window.SC = window.SC || {};
     }
 
     svg.addEventListener('pointerdown', (e) => {
+      if (e.button === 1) {
+        const pt0 = toSvg(e);
+        const v0 = viewState();
+        drag = { kind: 'view', x0: pt0.x, y0: pt0.y, vx: v0.x, vy: v0.y };
+        try { svg.setPointerCapture(e.pointerId); } catch (err) {}
+        e.preventDefault();
+        return;
+      }
       if (e.button !== 0) return;
       closeCtxMenu();
       let tool = ctx.tool || 'select';
+      const ptDown = toSvg(e);
+
+      // Modo "Ajustar plano" o Alt+arrastrar: mueve únicamente la imagen de fondo
+      if (s.image && (ctx.planAdjust || e.altKey)) {
+        const pv = planState(s);
+        drag = { kind: 'plan', moved: false, x0: ptDown.x, y0: ptDown.y, px: pv.x, py: pv.y, snap: JSON.stringify(p.survey) };
+        try { svg.setPointerCapture(e.pointerId); } catch (err) {}
+        e.preventDefault();
+        return;
+      }
+
+      // Herramienta "Mover vista"
+      if (tool === 'pan') {
+        const v0 = viewState();
+        drag = { kind: 'view', x0: ptDown.x, y0: ptDown.y, vx: v0.x, vy: v0.y };
+        try { svg.setPointerCapture(e.pointerId); } catch (err) {}
+        e.preventDefault();
+        return;
+      }
+
+      // Redimensionar equipo desde la esquina inferior derecha
+      const rz = e.target.closest('[data-node-resize]');
+      if (rz) {
+        const n = s.nodes.find((x) => x.id === rz.getAttribute('data-node-resize'));
+        if (n) {
+          ensureNode(n);
+          ctx.selectedNode = n.id; ctx.selected = null;
+          drag = { kind: 'noderesize', id: n.id, moved: false, snap: JSON.stringify(p.survey), w0: n.w, h0: n.h, x0: ptDown.x, y0: ptDown.y };
+          try { svg.setPointerCapture(e.pointerId); } catch (err) {}
+          e.preventDefault();
+          return;
+        }
+      }
 
       // Tirador de giro: responde siempre, incluso si otra herramienta está activa
       const rot = e.target.closest('.cam-rot-hit');
@@ -1677,7 +2244,7 @@ window.SC = window.SC || {};
         if (cam) {
           ctx.tool = 'select'; ctx.addMode = false;
           ctx.selected = cam.id; ctx.selectedNode = null;
-          const pt0 = toSvg(e);
+          const pt0 = ptDown;
           drag = {
             kind: 'rot', id: cam.id, moved: false, snap: JSON.stringify(p.survey),
             a0: Math.atan2(pt0.y - cam.y, pt0.x - cam.x) * 180 / Math.PI,
@@ -1843,6 +2410,32 @@ window.SC = window.SC || {};
     const movePointer = (e) => {
       if (drag) {
         const pt = toSvg(e);
+        if (drag.kind === 'plan') {
+          if (!drag.moved) { drag.moved = true; commitUndo(drag.snap); }
+          const pv = planState(s);
+          pv.x = drag.px + (pt.x - drag.x0);
+          pv.y = drag.py + (pt.y - drag.y0);
+          applyPlanTransform();
+          return;
+        }
+        if (drag.kind === 'view') {
+          const v = viewState();
+          v.x = drag.vx - (pt.x - drag.x0);
+          v.y = drag.vy - (pt.y - drag.y0);
+          viewState();
+          applyViewBox();
+          return;
+        }
+        if (drag.kind === 'noderesize') {
+          const n = s.nodes.find((x) => x.id === drag.id);
+          if (!n) return;
+          if (!drag.moved) { drag.moved = true; commitUndo(drag.snap); }
+          n.w = Math.max(50, Math.min(420, round1(drag.w0 + 2 * (pt.x - drag.x0))));
+          n.h = Math.max(34, Math.min(420, round1(drag.h0 + 2 * (pt.y - drag.y0))));
+          const g = svg.querySelector('[data-node-g="' + n.id + '"]');
+          if (g) g.innerHTML = nodeInnerSVG(n);
+          return;
+        }
         if (drag.kind === 'cam') {
           const cam = s.cameras.find((c) => c.id === drag.id);
           if (!cam) return;
@@ -1886,6 +2479,12 @@ window.SC = window.SC || {};
           n.y = round1(clampY(pt.y));
           const g = svg.querySelector('[data-node-g="' + n.id + '"]');
           if (g) g.setAttribute('transform', 'translate(' + n.x + ',' + n.y + ')');
+          // Las rutas conectadas al equipo lo siguen en vivo
+          s.cables.forEach((cb) => {
+            if (cb.nodeId !== n.id || !cb.points || !cb.points.length) return;
+            cb.points[cb.points.length - 1] = { x: n.x, y: n.y };
+            refreshCableDOM(cb);
+          });
           return;
         }
         if (drag.kind === 'cablept') {
@@ -1894,6 +2493,7 @@ window.SC = window.SC || {};
           if (!drag.moved) { drag.moved = true; commitUndo(drag.snap); }
           cb.points[drag.idx].x = round1(clampX(pt.x));
           cb.points[drag.idx].y = round1(clampY(pt.y));
+          if (drag.idx === cb.points.length - 1 && cb.nodeId) delete cb.nodeId;
           refreshCableDOM(cb);
           return;
         }
@@ -1903,9 +2503,12 @@ window.SC = window.SC || {};
 
     const endDrag = (e) => {
       if (!drag) return;
+      const kind = drag.kind;
       const moved = drag.moved;
       drag = null;
       try { if (e && svg.hasPointerCapture && svg.hasPointerCapture(e.pointerId)) svg.releasePointerCapture(e.pointerId); } catch (err) {}
+      if (kind === 'view') return;
+      if (kind === 'plan') { if (moved) store().save(); return; }
       if (moved) {
         store().save();
         SC.app.render();
@@ -1931,9 +2534,16 @@ window.SC = window.SC || {};
     };
 
     svg.addEventListener('wheel', (e) => {
+      const pt = toSvg(e);
+      const f = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      if (s.image && (ctx.planAdjust || (e.altKey && !e.ctrlKey))) {
+        e.preventDefault();
+        planZoom(f, pt);
+        return;
+      }
       if (!e.ctrlKey) return;
       e.preventDefault();
-      zoomBy(e.deltaY < 0 ? 1.2 : 1 / 1.2);
+      zoomAt(f, pt);
     }, { passive: false });
 
     const onKey = (e) => {
@@ -1958,7 +2568,9 @@ window.SC = window.SC || {};
       if (typing) return;
 
       if (e.key === 'Escape') {
-        if (ctx.draft) { ctx.draft = null; ctx.calibPts = []; SC.app.render(); }
+        if (ctx.planAdjust) { ctx.planAdjust = false; SC.app.render(); }
+        else if (ctx.draft) { ctx.draft = null; ctx.calibPts = []; SC.app.render(); }
+        else if (ctx.fullscreen) { ctx.fullscreen = false; SC.app.render(); }
         else if (ctx.tool !== 'select') { ctx.tool = 'select'; ctx.calibPts = []; SC.app.render(); }
         else if (ctx.selected || ctx.selectedNode) { ctx.selected = null; ctx.selectedNode = null; SC.app.render(); }
         return;
@@ -2005,12 +2617,20 @@ window.SC = window.SC || {};
         return;
       }
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-        const map = { v: 'select', c: 'camera', k: 'cable', m: 'wall', z: 'zone', n: 'nvr', t: 'note', d: 'measure', e: 'calibrate' };
-        const nt = map[(e.key || '').toLowerCase()];
+        const key = (e.key || '').toLowerCase();
+        if (key === 'f' && !ctx.draft) {
+          e.preventDefault();
+          ctx.fullscreen = !ctx.fullscreen;
+          SC.app.render();
+          return;
+        }
+        const map = { v: 'select', h: 'pan', c: 'camera', k: 'cable', m: 'wall', z: 'zone', n: 'nvr', t: 'note', d: 'measure', e: 'calibrate' };
+        const nt = map[key];
         if (nt && !ctx.draft) {
           ctx.tool = nt;
           ctx.addMode = nt === 'camera';
           ctx.calibPts = [];
+          ctx.planAdjust = false;
           SC.app.render();
         }
       }
@@ -2052,8 +2672,9 @@ window.SC = window.SC || {};
   }
 
   SC.project = {
-    render, bind, printQuote, ctx, designToQuote, deleteCamera, undo: undoSurvey, pushUndo,
+    render, bind, printQuote, printDossier, ctx, designToQuote, deleteCamera, undo: undoSurvey, pushUndo,
     finishDraft: () => { if (finishDraftExternal) finishDraftExternal(); },
-    loadPlanPage, openPlanPdf, openPhoto, deletePhoto
+    loadPlanPage, openPlanPdf, openPhoto, deletePhoto,
+    planZoom, planReset, nodeDefaults, nodePorts
   };
 })();

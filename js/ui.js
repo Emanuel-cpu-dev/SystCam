@@ -44,7 +44,10 @@ window.SC = window.SC || {};
     note: '<path d="M5 5h14v10H11l-6 4Z"/><path d="M8 9h8M8 12h5"/>',
     server: '<rect x="4" y="4" width="16" height="7" rx="1"/><rect x="4" y="14" width="16" height="6" rx="1"/><path d="M8 7.5h.01M8 17h.01"/>',
     minus: '<path d="M5 12h14"/>',
-    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+    expand: '<path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/>',
+    compress: '<path d="M3 8h5V3M21 8h-5V3M3 16h5v5M21 16h-5v5"/>',
+    hand: '<path d="M8 13V5a1.6 1.6 0 0 1 3.2 0v6"/><path d="M11.2 11V4a1.6 1.6 0 0 1 3.2 0v7"/><path d="M14.4 11.5V6a1.6 1.6 0 0 1 3.2 0v8.5a6.5 6.5 0 0 1-6.5 6.5h-.8a6 6 0 0 1-4.8-2.4L3 15.2a1.6 1.6 0 0 1 2.4-2.1L8 15.5"/>'
   };
 
   const ui = {

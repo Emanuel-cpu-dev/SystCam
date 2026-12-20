@@ -1,5 +1,5 @@
 /* SystCam — Service Worker (offline, red primero para no quedar desactualizado) */
-const CACHE = 'systcam-v6';
+const CACHE = 'systcam-v7';
 const ASSETS = [
   './',
   './index.html',
