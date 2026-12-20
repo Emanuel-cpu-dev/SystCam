@@ -1,0 +1,11 @@
+{
+  "name": "systcam",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SystCam — Proyectos CCTV · Redes · Infra. PWA instalable y offline para diseñar, cotizar y entregar proyectos de cámaras.",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "license": "UNLICENSED"
+}
