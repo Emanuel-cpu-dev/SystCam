@@ -190,6 +190,7 @@ window.SC = window.SC || {};
   }
 
   function logout() {
+    try { if (window.__smditTrack) window.__smditTrack('exit'); } catch (e) {}
     try {
       const state = SC.store.get();
       const u = currentUser();
